@@ -1,0 +1,10 @@
+{
+	"id": "zen-banner",
+	"name": "Zen Banner",
+	"version": "1.0.0",
+	"minAppVersion": "1.5.0",
+	"description": "Quiet, beautiful banner images for your notes, straight from your vault.",
+	"author": "poweredbypugs",
+	"authorUrl": "https://github.com/poweredbypugs",
+	"isDesktopOnly": false
+}
