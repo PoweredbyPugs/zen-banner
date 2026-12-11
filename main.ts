@@ -58,6 +58,34 @@ export default class ZenBannerPlugin extends Plugin {
 		this.registerEvent(metadataCache.on("resolved", soon));
 		this.registerEvent(vault.on("rename", soon));
 		workspace.onLayoutReady(() => this.banners.refreshAll());
+		this.drawOnLoad();
+	}
+
+	/**
+	 * Obsidian hands a note's text to its view through `setViewData`. Drawing the banner
+	 * right there, before the browser paints, means a note opens with its banner already
+	 * in place. Waiting for the workspace events instead shows the text first and then
+	 * shoves it down, which is most visible for inline fields since they need the text.
+	 */
+	private drawOnLoad(): void {
+		const proto = MarkdownView.prototype;
+		const original = proto.setViewData;
+		const banners = this.banners;
+		let live = true;
+		const patched = function (this: MarkdownView, data: string, clear: boolean): void {
+			original.call(this, data, clear);
+			if (!live) return;
+			try {
+				banners.refresh(this, data);
+			} catch (error) {
+				console.error("Zen Banner: could not draw on load", error);
+			}
+		};
+		proto.setViewData = patched;
+		this.register(() => {
+			live = false;
+			if (proto.setViewData === patched) proto.setViewData = original;
+		});
 	}
 
 	onunload(): void {

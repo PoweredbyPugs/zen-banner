@@ -1,6 +1,7 @@
-import { App, Modal, TFile, normalizePath } from "obsidian";
+import { App, Modal, TFile, normalizePath, setIcon } from "obsidian";
 import type ZenBannerPlugin from "../main";
-import { IMAGE_EXTS } from "./metadata";
+import { stopVideo } from "./banner";
+import { VIDEO_EXTS, mediaKind } from "./metadata";
 
 // ───────────────────────── thumbnails ─────────────────────────
 
@@ -80,6 +81,10 @@ export class Thumbs {
 		const direct = this.app.vault.getResourcePath(file);
 		const ext = file.extension.toLowerCase();
 		if (ext === "svg") return direct;
+		if (VIDEO_EXTS.has(ext)) {
+			// No still could be made: the tile falls back to showing the video's own first frame.
+			try { return await this.videoFrame(direct); } catch { return direct; }
+		}
 		try {
 			const data = await this.app.vault.readBinary(file);
 			const blob = new Blob([data], { type: `image/${ext === "jpg" ? "jpeg" : ext}` });
@@ -94,6 +99,43 @@ export class Thumbs {
 		} catch {
 			return direct;
 		}
+	}
+
+	/** A still from early in the video, read straight from disk rather than loaded into memory. */
+	private videoFrame(src: string): Promise<string> {
+		const video = document.createElement("video");
+		video.crossOrigin = "anonymous";
+		video.muted = true;
+		video.preload = "auto";
+		let timer = 0;
+		return new Promise<string>((resolve, reject) => {
+			timer = window.setTimeout(() => reject(new Error("timeout")), 6000);
+			video.onerror = () => reject(new Error("unreadable"));
+			video.onloadeddata = () => {
+				const length = isFinite(video.duration) ? video.duration : 0;
+				video.currentTime = Math.max(0.05, Math.min(1, length / 4));
+			};
+			video.onseeked = () => {
+				try {
+					if (!video.videoWidth) throw new Error("no picture");
+					const canvas = document.createElement("canvas");
+					canvas.width = Math.min(Thumbs.WIDTH, video.videoWidth);
+					canvas.height = Math.round(canvas.width * video.videoHeight / video.videoWidth);
+					canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+					canvas.toBlob((blob) => {
+						if (blob) resolve(URL.createObjectURL(blob));
+						else reject(new Error("no still"));
+					}, "image/webp", 0.82);
+				} catch (error) {
+					reject(error);
+				}
+			};
+			video.src = src;
+		}).finally(() => {
+			window.clearTimeout(timer);
+			video.onerror = video.onloadeddata = video.onseeked = null;
+			stopVideo(video);
+		});
 	}
 
 	private remember(key: string, url: string): void {
@@ -245,7 +287,7 @@ export class ImagePicker extends Modal {
 
 		// The vault's file index is already in memory, so finding every image is one
 		// pass over it with no disk access.
-		this.images = this.app.vault.getFiles().filter((f) => IMAGE_EXTS.has(f.extension.toLowerCase()));
+		this.images = this.app.vault.getFiles().filter((f) => mediaKind(f.extension) !== null);
 
 		const bar = contentEl.createDiv({ cls: "zen-picker-bar" });
 		const search = bar.createEl("input", {
@@ -355,7 +397,34 @@ export class ImagePicker extends Modal {
 		el.createDiv({ cls: "zen-tile-name", text: file.basename });
 		el.addEventListener("click", () => this.pick(file));
 		img.onload = () => img.addClass("is-ready");
-		return this.plugin.thumbs.load(file, (url) => { img.src = url; });
+
+		// Anything that moves gets a play badge.
+		const ext = file.extension.toLowerCase();
+		const isVideo = VIDEO_EXTS.has(ext);
+		if (isVideo || ext === "gif") {
+			const badge = el.createDiv({ cls: "zen-tile-badge" });
+			setIcon(badge.createSpan({ cls: "zen-tile-badge-icon" }), "play");
+			badge.createSpan({ text: isVideo ? "Video" : "GIF" });
+		}
+
+		let video: HTMLVideoElement | null = null;
+		const cancel = this.plugin.thumbs.load(file, (url) => {
+			if (!isVideo || url.startsWith("blob:")) {
+				img.src = url;
+				return;
+			}
+			// No still: let the tile show the file's own first frame.
+			const v = video = createEl("video", { attr: { draggable: "false", playsinline: "" } });
+			v.muted = true;
+			v.preload = "metadata";
+			v.onloadeddata = () => v.addClass("is-ready");
+			v.src = `${url}#t=0.5`;
+			img.replaceWith(v);
+		});
+		return () => {
+			cancel();
+			stopVideo(video);
+		};
 	}
 
 	private pick(file: TFile): void {

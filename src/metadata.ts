@@ -22,6 +22,15 @@ export const RANGE: Record<NumProp, { min: number; max: number }> = {
 };
 
 export const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "avif", "bmp", "svg"]);
+export const VIDEO_EXTS = new Set(["mp4", "webm", "m4v", "mov", "ogv"]);
+
+export type MediaKind = "image" | "video";
+
+/** What a file extension can be shown as, or null if it can't be a banner. */
+export function mediaKind(ext: string): MediaKind | null {
+	const e = ext.toLowerCase();
+	return VIDEO_EXTS.has(e) ? "video" : IMAGE_EXTS.has(e) ? "image" : null;
+}
 
 /** Pixel Banner's name for the content offset; read so old notes keep working. */
 const LEGACY_START = "content-start";
@@ -31,6 +40,7 @@ export interface Banner {
 	target: string | null;
 	file: TFile | null;
 	src: string | null;
+	kind: MediaKind;
 	values: Values;
 	where: Partial<Record<Prop, Where>>;
 }
@@ -49,7 +59,11 @@ export function clamp(prop: NumProp, n: number): number {
 
 // [ \t]* rather than \s*: \s crosses newlines and bleeds an empty field into the next line.
 const INLINE_RE = /^([ \t]*(?:>[ \t]*)*(?:[-*+][ \t]+)?)([^:\n]+?)::[ \t]*(.*)$/;
-const FENCE_RE = /^\s*(`{3,}|~{3,})/;
+const FENCE_RE = /^[ \t]*(`{3,}|~{3,})[ \t]*(.*)$/;
+/** Admonition blocks (```ad-note …) hold note text, not code, so fields inside them count. */
+const PROSE_FENCE_RE = /^ad-/i;
+
+interface Fence { char: string; len: number; prose: boolean }
 
 interface InlineHit { line: number; value: string }
 
@@ -67,16 +81,28 @@ function scanInline(lines: string[], from: number, base: string): Partial<Record
 	for (const p of PROPS) wanted.set(keyFor(base, p).toLowerCase(), p);
 
 	const hits: Partial<Record<Prop, InlineHit>> = {};
-	let fence: string | null = null;
+	// Open fences, outermost first. Fields are read at the top level and inside
+	// admonition blocks; real code blocks (and ones nested in an admonition) are skipped.
+	const open: Fence[] = [];
 	for (let i = from; i < lines.length; i++) {
 		const line = lines[i];
 		const f = FENCE_RE.exec(line);
 		if (f) {
-			if (!fence) fence = f[1][0];
-			else if (f[1][0] === fence) fence = null;
+			const char = f[1][0];
+			const len = f[1].length;
+			const info = f[2].trim();
+			const top = open[open.length - 1];
+			if (!top) {
+				open.push({ char, len, prose: PROSE_FENCE_RE.test(info) });
+			} else if (char === top.char && len >= top.len && !info) {
+				open.pop();
+			} else if (top.prose) {
+				open.push({ char, len, prose: PROSE_FENCE_RE.test(info) });
+			}
 			continue;
 		}
-		if (fence || line.indexOf("::") === -1) continue;
+		if (open.length && !open[open.length - 1].prose) continue;
+		if (line.indexOf("::") === -1) continue;
 		const m = INLINE_RE.exec(line);
 		if (!m) continue;
 		const prop = wanted.get(m[2].trim().toLowerCase());
@@ -208,19 +234,24 @@ export class Store {
 
 		let imageFile: TFile | null = null;
 		let src: string | null = null;
+		let kind: MediaKind = "image";
 		if (target) {
 			if (/^https?:\/\//i.test(target)) {
 				src = target;
+				const ext = /\.([a-z0-9]+)(?:[?#].*)?$/i.exec(target)?.[1] ?? "";
+				kind = mediaKind(ext) ?? "image";
 			} else {
 				const hit = this.app.metadataCache.getFirstLinkpathDest(target, file.path)
 					?? this.app.vault.getAbstractFileByPath(normalizePath(target));
-				if (hit instanceof TFile && IMAGE_EXTS.has(hit.extension.toLowerCase())) {
+				const found = hit instanceof TFile ? mediaKind(hit.extension) : null;
+				if (hit instanceof TFile && found) {
 					imageFile = hit;
+					kind = found;
 					src = this.app.vault.getResourcePath(hit);
 				}
 			}
 		}
-		return { target, file: imageFile, src, values, where };
+		return { target, file: imageFile, src, kind, values, where };
 	}
 
 	/**

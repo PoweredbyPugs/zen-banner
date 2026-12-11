@@ -1,6 +1,6 @@
 import { MarkdownView } from "obsidian";
 import type ZenBannerPlugin from "../main";
-import type { Values } from "./metadata";
+import type { MediaKind, Values } from "./metadata";
 
 const VARS = ["height", "start", "x", "y", "zoom", "mask", "opacity", "radius", "gap"].map((v) => `--zen-banner-${v}`);
 
@@ -25,6 +25,15 @@ function fadeMask(fade: number): string {
 		stops.push(`rgba(0, 0, 0, ${alpha.toFixed(4)}) ${(from + u * f * 100).toFixed(2)}%`);
 	}
 	return `linear-gradient(to bottom, ${stops.join(", ")})`;
+}
+
+/** Lets go of a video's decoder and file handle before the element is dropped. */
+export function stopVideo(el: HTMLElement | null): void {
+	if (!el || el.tagName !== "VIDEO") return;
+	const video = el as HTMLVideoElement;
+	video.pause();
+	video.removeAttribute("src");
+	video.load();
 }
 
 /**
@@ -56,9 +65,10 @@ export class BannerManager {
 		});
 	}
 
-	refresh(view: MarkdownView): void {
+	/** `data` is the note text when the caller already has it (a note being loaded). */
+	refresh(view: MarkdownView, data?: string): void {
 		const file = view.file;
-		const banner = file ? this.plugin.store.read(file, view.getViewData()) : null;
+		const banner = file ? this.plugin.store.read(file, data ?? view.getViewData()) : null;
 		const src = banner?.src ?? null;
 		const values = banner && file
 			? { ...banner.values, ...this.overrides.get(file.path)?.values }
@@ -70,7 +80,7 @@ export class BannerManager {
 			content.querySelector<HTMLElement>(":scope > .markdown-reading-view > .markdown-preview-view"),
 		];
 		for (const host of hosts) {
-			if (host) this.apply(host, src, values, view);
+			if (host) this.apply(host, src, banner?.kind ?? "image", values, view);
 		}
 	}
 
@@ -99,10 +109,13 @@ export class BannerManager {
 		}
 		this.observers.clear();
 		this.overrides.clear();
-		document.querySelectorAll(".zen-banner").forEach((el) => el.remove());
+		document.querySelectorAll<HTMLElement>(".zen-banner").forEach((el) => {
+			stopVideo(el.querySelector<HTMLElement>(":scope > video"));
+			el.remove();
+		});
 	}
 
-	private apply(host: HTMLElement, src: string | null, values: Values | null, view: MarkdownView): void {
+	private apply(host: HTMLElement, src: string | null, kind: MediaKind, values: Values | null, view: MarkdownView): void {
 		if (!src || !values) {
 			this.clear(host);
 			return;
@@ -113,17 +126,37 @@ export class BannerManager {
 		// First child, so the editor's selection layer still paints above the image.
 		if (host.firstElementChild !== el) host.prepend(el);
 
-		let img = el.querySelector("img");
-		if (!img) {
-			img = el.createEl("img", { attr: { alt: "", draggable: "false", decoding: "async" } });
+		// tagName rather than instanceof: notes in pop-out windows have their own globals.
+		let media = el.querySelector<HTMLElement>(":scope > img, :scope > video");
+		if (media && (media.tagName === "VIDEO") !== (kind === "video")) {
+			stopVideo(media);
+			media.remove();
+			media = null;
 		}
-		if (img.dataset.src !== src) {
-			const image = img;
-			image.dataset.src = src;
-			image.addClass("is-loading");
-			image.onload = () => image.removeClass("is-loading");
-			image.onerror = () => image.removeClass("is-loading");
-			image.src = src;
+		if (!media) {
+			media = kind === "video"
+				? el.createEl("video", { attr: { draggable: "false", playsinline: "", disablepictureinpicture: "" } })
+				: el.createEl("img", { attr: { alt: "", draggable: "false", decoding: "async" } });
+		}
+		if (media.dataset.src !== src) {
+			const m = media;
+			m.dataset.src = src;
+			m.addClass("is-loading");
+			const done = () => m.removeClass("is-loading");
+			m.onerror = done;
+			if (kind === "video") {
+				const video = m as HTMLVideoElement;
+				video.muted = true;
+				video.loop = true;
+				video.autoplay = true;
+				video.preload = "auto";
+				video.onloadeddata = done;
+				video.src = src;
+				void video.play().catch(() => { /* autoplay refused: the first frame still shows */ });
+			} else {
+				m.onload = done;
+				(m as HTMLImageElement).src = src;
+			}
 		}
 
 		host.addClass("zen-banner-host");
@@ -142,6 +175,7 @@ export class BannerManager {
 	}
 
 	private clear(host: HTMLElement): void {
+		stopVideo(host.querySelector<HTMLElement>(":scope > .zen-banner > video"));
 		host.querySelector(":scope > .zen-banner")?.remove();
 		host.removeClass("zen-banner-host");
 		for (const v of VARS) host.style.removeProperty(v);

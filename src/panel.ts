@@ -1,4 +1,5 @@
 import { ItemView, MarkdownView, TFile, WorkspaceLeaf, setIcon } from "obsidian";
+import { stopVideo } from "./banner";
 import type ZenBannerPlugin from "../main";
 import { Banner, Changes, NUM_PROPS, NumProp, RANGE, Values, clamp, keyFor } from "./metadata";
 
@@ -61,7 +62,12 @@ export class BannerPanel extends ItemView {
 	}
 
 	async onClose(): Promise<void> {
+		this.dropVideo();
 		await this.flush();
+	}
+
+	private dropVideo(): void {
+		stopVideo(this.contentEl.querySelector<HTMLElement>(".zen-panel-pad > video"));
 	}
 
 	private async setFile(file: TFile | null): Promise<void> {
@@ -100,6 +106,7 @@ export class BannerPanel extends ItemView {
 		this.inputs.clear();
 		this.dotEl = this.whereEl = null;
 		const el = this.contentEl;
+		this.dropVideo();
 		el.empty();
 		const box = el.createDiv({ cls: "zen-panel-empty" });
 		setIcon(box.createDiv({ cls: "zen-panel-empty-icon" }), "image");
@@ -114,11 +121,22 @@ export class BannerPanel extends ItemView {
 		this.built = { path: file.path, src: banner.src ?? "" };
 		this.inputs.clear();
 		const el = this.contentEl;
+		this.dropVideo();
 		el.empty();
 
 		// Focal point: drag anywhere on the image.
 		const pad = el.createDiv({ cls: "zen-panel-pad", attr: { "aria-label": "Drag to set the focal point" } });
-		const img = pad.createEl("img", { attr: { src: banner.src ?? "", alt: "", draggable: "false" } });
+		let img: HTMLElement;
+		if (banner.kind === "video") {
+			const video = pad.createEl("video", { attr: { draggable: "false", playsinline: "" } });
+			video.muted = true;
+			video.loop = true;
+			video.autoplay = true;
+			video.src = banner.src ?? "";
+			img = video;
+		} else {
+			img = pad.createEl("img", { attr: { src: banner.src ?? "", alt: "", draggable: "false" } });
+		}
 		this.dotEl = pad.createDiv({ cls: "zen-panel-dot" });
 		const aim = (e: PointerEvent) => {
 			const r = img.getBoundingClientRect();

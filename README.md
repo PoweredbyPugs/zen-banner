@@ -4,7 +4,7 @@ Quiet banner images for Obsidian notes, straight from your vault. No accounts, n
 
 ## Use
 
-- **Choose banner image** (command, or right-click a note) opens every image in your banner folder in one searchable grid.
+- **Choose banner image** (command, or right-click a note) opens every image, GIF and video in your banner folder in one searchable grid. Anything that moves is marked with a play badge; videos loop silently as banners.
 - **Open banner panel** opens a panel you can dock anywhere. Drag on the image to set the focal point; sliders set height, content start, zoom, fade, transparency and corners. Changes show live and save to the note. Double-click a label to reset it.
 - **Remove banner** clears the banner and its adjustments from the note.
 
@@ -26,7 +26,7 @@ fill-y:: 30
 
 | Field | Meaning | Range |
 |---|---|---|
-| `<key>` | the image: `[[link]]`, a vault path, or an http(s) URL | |
+| `<key>` | the image, GIF or video (mp4, webm, m4v, mov, ogv): `[[link]]`, a vault path, or an http(s) URL | |
 | `<key>-x`, `<key>-y` | focal point | 0–100 |
 | `<key>-height` | banner height, px | 80–800 |
 | `<key>-start` | where the note content begins, px | 0–800 |
