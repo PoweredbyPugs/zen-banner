@@ -39,7 +39,11 @@ If a note has both, the property wins. Adjustments are saved next to the image. 
 
 ## Install
 
-Build it (below), then copy `main.js`, `manifest.json` and `styles.css` from `dist/zen-banner/` into `<your vault>/.obsidian/plugins/zen-banner/` and enable Zen Banner under Settings → Community plugins.
+Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/PoweredbyPugs/zen-banner/releases/latest), put them in `<your vault>/.obsidian/plugins/zen-banner/`, then enable Zen Banner under Settings → Community plugins.
+
+With [BRAT](https://github.com/TfTHacker/obsidian42-brat) you can instead add `PoweredbyPugs/zen-banner` as a beta plugin and it installs and updates itself.
+
+`main.js` is built from the source here, so it is attached to releases rather than kept in the repository.
 
 ## Build
 
